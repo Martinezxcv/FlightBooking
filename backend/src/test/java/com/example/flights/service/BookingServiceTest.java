@@ -13,6 +13,7 @@ import com.example.flights.dto.booking.BookingUpdateRequest;
 import com.example.flights.enums.AircraftType;
 import com.example.flights.enums.TripType;
 import com.example.flights.exception.ConflictException;
+import com.example.flights.exception.InvalidBookingException;
 import com.example.flights.model.Booking;
 import com.example.flights.model.Flight;
 import com.example.flights.model.Passenger;
@@ -110,7 +111,7 @@ class BookingServiceTest {
         when(flightService.getFlightOrThrow("LO555")).thenReturn(flight);
 
         assertThatThrownBy(() -> bookingService.create(request))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(InvalidBookingException.class);
 
         verify(bookingRepository, never()).save(any());
         verify(emailNotificationService, never()).sendBookingConfirmation(any());
@@ -138,7 +139,7 @@ class BookingServiceTest {
         when(bookingRepository.existsByFlightIdAndSeatNumberIgnoreCase(1L, "1A")).thenReturn(true);
 
         assertThatThrownBy(() -> bookingService.create(request))
-                .isInstanceOf(ConflictException.class);
+                .isInstanceOf(InvalidBookingException.class);
 
         verify(bookingRepository, never()).save(any());
     }
@@ -164,7 +165,7 @@ class BookingServiceTest {
         when(flightService.getFlightOrThrow("LO099")).thenReturn(departedFlight);
 
         assertThatThrownBy(() -> bookingService.create(request))
-                .isInstanceOf(ConflictException.class);
+                .isInstanceOf(InvalidBookingException.class);
 
         verify(bookingRepository, never()).save(any());
     }

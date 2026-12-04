@@ -4,6 +4,7 @@ import com.example.flights.dto.booking.BookingCreateRequest;
 import com.example.flights.dto.booking.BookingResponse;
 import com.example.flights.dto.booking.BookingUpdateRequest;
 import com.example.flights.exception.ConflictException;
+import com.example.flights.exception.InvalidBookingException;
 import com.example.flights.exception.ResourceNotFoundException;
 import com.example.flights.model.Booking;
 import com.example.flights.model.Flight;
@@ -126,7 +127,7 @@ public class BookingService {
 
     private void validateSeatOnFlight(Flight flight, String seatNumber) {
         if (!flight.getAircraftType().isValidSeat(seatNumber)) {
-            throw new IllegalArgumentException(
+            throw new InvalidBookingException(
                     "Seat " + seatNumber + " is invalid for aircraft " + flight.getAircraftType()
             );
         }
