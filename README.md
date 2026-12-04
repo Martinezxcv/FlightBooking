@@ -2,6 +2,9 @@
 
 System rezerwacji lotów składający się z backendu w **Spring Boot** oraz frontendu w **React + TypeScript**. Aplikacja obsługuje zarządzanie lotami, pasażerami oraz rezerwacjami miejsc z walidacją dostępności, blokadą operacji po odlocie i powiadomieniami e-mail wypisywanymi do konsoli.
 
+## Demo aplikacji (wideo)
+https://drive.google.com/file/d/1jwLXAuNYfJq8iqjgDfeia89KXPVAQgj2/view?usp=sharing
+
 ## Główne funkcje
 
 * **Loty (`Flights`):** dodawanie, przeglądanie, edycja oraz usuwanie lotów (z ochroną przed usunięciem lotu posiadającego rezerwacje), filtrowanie po trasie (`origin`, `destination`) oraz osobny endpoint `/api/flights/upcoming` zwracający loty przed odlotem.
