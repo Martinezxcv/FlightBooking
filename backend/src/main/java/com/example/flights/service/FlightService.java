@@ -25,13 +25,26 @@ public class FlightService {
     private final BookingRepository bookingRepository;
 
     public List<FlightResponse> findAll(String origin, String destination) {
-        List<Flight> flights = (origin != null && !origin.isBlank() && destination != null && !destination.isBlank())
-                ? flightRepository.findByOriginIgnoreCaseAndDestinationIgnoreCase(origin.trim(), destination.trim())
-                : flightRepository.findAll();
-
-        return flights.stream()
+        return loadFlights(origin, destination).stream()
                 .map(this::toResponse)
                 .toList();
+    }
+
+    public List<FlightResponse> findUpcoming(String origin, String destination) {
+        return loadFlights(origin, destination).stream()
+                .filter(flight -> !flight.isDeparted())
+                .map(this::toResponse)
+                .toList();
+    }
+
+    private List<Flight> loadFlights(String origin, String destination) {
+        if (origin != null && !origin.isBlank() && destination != null && !destination.isBlank()) {
+            return flightRepository.findByOriginIgnoreCaseAndDestinationIgnoreCase(
+                    origin.trim(),
+                    destination.trim()
+            );
+        }
+        return flightRepository.findAll();
     }
 
     public FlightResponse findByFlightNumber(String flightNumber) {

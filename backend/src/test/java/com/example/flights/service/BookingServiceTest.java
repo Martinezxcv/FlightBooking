@@ -17,6 +17,7 @@ import com.example.flights.exception.InvalidBookingException;
 import com.example.flights.model.Booking;
 import com.example.flights.model.Flight;
 import com.example.flights.model.Passenger;
+import com.example.flights.notification.EmailSender;
 import com.example.flights.repository.BookingRepository;
 import java.time.LocalDateTime;
 import java.util.Optional;
@@ -39,7 +40,7 @@ class BookingServiceTest {
     private PassengerService passengerService;
 
     @Mock
-    private EmailNotificationService emailNotificationService;
+    private EmailSender emailNotificationService;
 
     @InjectMocks
     private BookingService bookingService;
@@ -96,7 +97,7 @@ class BookingServiceTest {
                 .id(1L)
                 .flightNumber("LO555")
                 .departureTime(LocalDateTime.now().plusDays(2))
-                .aircraftType(AircraftType.EMBRAER_E195) // tylko A-D, brak F
+                .aircraftType(AircraftType.EMBRAER_E195)
                 .build();
 
         BookingCreateRequest request = new BookingCreateRequest(
@@ -139,9 +140,10 @@ class BookingServiceTest {
         when(bookingRepository.existsByFlightIdAndSeatNumberIgnoreCase(1L, "1A")).thenReturn(true);
 
         assertThatThrownBy(() -> bookingService.create(request))
-                .isInstanceOf(InvalidBookingException.class);
+                .isInstanceOf(ConflictException.class);
 
         verify(bookingRepository, never()).save(any());
+        verify(emailNotificationService, never()).sendBookingConfirmation(any());
     }
 
     @Test
@@ -165,9 +167,10 @@ class BookingServiceTest {
         when(flightService.getFlightOrThrow("LO099")).thenReturn(departedFlight);
 
         assertThatThrownBy(() -> bookingService.create(request))
-                .isInstanceOf(InvalidBookingException.class);
+                .isInstanceOf(ConflictException.class);
 
         verify(bookingRepository, never()).save(any());
+        verify(emailNotificationService, never()).sendBookingConfirmation(any());
     }
 
     @Test
@@ -217,6 +220,7 @@ class BookingServiceTest {
         Flight flight = Flight.builder()
                 .id(1L)
                 .flightNumber("LO101")
+                .departureTime(LocalDateTime.now().plusDays(2))
                 .build();
 
         Booking existing = Booking.builder()
@@ -233,5 +237,30 @@ class BookingServiceTest {
 
         verify(bookingRepository).delete(existing);
         verify(emailNotificationService).sendBookingCancellation(existing);
+    }
+
+    @Test
+    void shouldRejectCancellingBookingAfterFlightDeparted() {
+        Flight departedFlight = Flight.builder()
+                .id(1L)
+                .flightNumber("LO101")
+                .departureTime(LocalDateTime.now().minusHours(1))
+                .build();
+
+        Booking existing = Booking.builder()
+                .id(100L)
+                .bookingNumber("BK-1001")
+                .flight(departedFlight)
+                .seatNumber("1A")
+                .email("jan.kowalski@example.com")
+                .build();
+
+        when(bookingRepository.findByBookingNumber("BK-1001")).thenReturn(Optional.of(existing));
+
+        assertThatThrownBy(() -> bookingService.cancel("BK-1001"))
+                .isInstanceOf(InvalidBookingException.class);
+
+        verify(bookingRepository, never()).delete(any());
+        verify(emailNotificationService, never()).sendBookingCancellation(any());
     }
 }

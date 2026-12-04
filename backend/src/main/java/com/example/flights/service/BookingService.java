@@ -9,6 +9,7 @@ import com.example.flights.exception.ResourceNotFoundException;
 import com.example.flights.model.Booking;
 import com.example.flights.model.Flight;
 import com.example.flights.model.Passenger;
+import com.example.flights.notification.EmailSender;
 import com.example.flights.repository.BookingRepository;
 import java.util.List;
 import java.util.UUID;
@@ -24,7 +25,7 @@ public class BookingService {
     private final BookingRepository bookingRepository;
     private final FlightService flightService;
     private final PassengerService passengerService;
-    private final EmailNotificationService emailNotificationService;
+    private final EmailSender emailNotificationService;
 
     public List<BookingResponse> findAll(String flightNumber, String email) {
         List<Booking> bookings;
@@ -115,6 +116,9 @@ public class BookingService {
     @Transactional
     public void cancel(String bookingNumber) {
         Booking booking = getBookingOrThrow(bookingNumber);
+        if (booking.getFlight().isDeparted()) {
+            throw new InvalidBookingException("Cannot cancel booking after flight has departed");
+        }
         bookingRepository.delete(booking);
         emailNotificationService.sendBookingCancellation(booking);
     }

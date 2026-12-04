@@ -34,6 +34,14 @@ public class FlightController {
         return ResponseEntity.ok(flightService.findAll(origin, destination));
     }
 
+    @GetMapping("/upcoming")
+    public ResponseEntity<List<FlightResponse>> getAllUpcomingFlights(
+            @RequestParam(required = false) String origin,
+            @RequestParam(required = false) String destination
+    ) {
+        return ResponseEntity.ok(flightService.findUpcoming(origin, destination));
+    }
+
     @GetMapping("/{flightNumber}")
     public ResponseEntity<FlightResponse> getFlight(@PathVariable String flightNumber) {
         return ResponseEntity.ok(flightService.findByFlightNumber(flightNumber));
