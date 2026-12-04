@@ -1,0 +1,135 @@
+package com.example.flights.service;
+
+import com.example.flights.dto.flight.FlightRequest;
+import com.example.flights.dto.flight.FlightResponse;
+import com.example.flights.enums.TripType;
+import com.example.flights.exception.ConflictException;
+import com.example.flights.exception.ResourceNotFoundException;
+import com.example.flights.model.Booking;
+import com.example.flights.model.Flight;
+import com.example.flights.repository.BookingRepository;
+import com.example.flights.repository.FlightRepository;
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@RequiredArgsConstructor
+@Transactional(readOnly = true)
+public class FlightService {
+
+    private final FlightRepository flightRepository;
+    private final BookingRepository bookingRepository;
+
+    public List<FlightResponse> findAll(String origin, String destination) {
+        List<Flight> flights = (origin != null && !origin.isBlank() && destination != null && !destination.isBlank())
+                ? flightRepository.findByOriginIgnoreCaseAndDestinationIgnoreCase(origin.trim(), destination.trim())
+                : flightRepository.findAll();
+
+        return flights.stream()
+                .map(this::toResponse)
+                .toList();
+    }
+
+    public FlightResponse findByFlightNumber(String flightNumber) {
+        return toResponse(getFlightOrThrow(flightNumber));
+    }
+
+    @Transactional
+    public FlightResponse create(FlightRequest request) {
+        String normalizedNumber = normalizeCode(request.flightNumber());
+        if (flightRepository.existsByFlightNumber(normalizedNumber)) {
+            throw new ConflictException("Flight with number " + normalizedNumber + " already exists");
+        }
+        validateReturnTime(request);
+
+        Flight flight = Flight.builder()
+                .flightNumber(normalizedNumber)
+                .origin(normalizeCode(request.origin()))
+                .destination(normalizeCode(request.destination()))
+                .departureTime(request.departureTime())
+                .durationMinutes(request.durationMinutes())
+                .tripType(request.tripType())
+                .returnDepartureTime(request.tripType() == TripType.ROUND_TRIP ? request.returnDepartureTime() : null)
+                .aircraftType(request.aircraftType())
+                .build();
+
+        return toResponse(flightRepository.save(flight));
+    }
+
+    @Transactional
+    public FlightResponse update(String flightNumber, FlightRequest request) {
+        Flight flight = getFlightOrThrow(flightNumber);
+        String normalizedNewNumber = normalizeCode(request.flightNumber());
+
+        if (flightRepository.existsByFlightNumberAndIdNot(normalizedNewNumber, flight.getId())) {
+            throw new ConflictException("Flight with number " + normalizedNewNumber + " already exists");
+        }
+        validateReturnTime(request);
+
+        flight.setFlightNumber(normalizedNewNumber);
+        flight.setOrigin(normalizeCode(request.origin()));
+        flight.setDestination(normalizeCode(request.destination()));
+        flight.setDepartureTime(request.departureTime());
+        flight.setDurationMinutes(request.durationMinutes());
+        flight.setTripType(request.tripType());
+        flight.setReturnDepartureTime(request.tripType() == TripType.ROUND_TRIP ? request.returnDepartureTime() : null);
+        flight.setAircraftType(request.aircraftType());
+
+        return toResponse(flightRepository.save(flight));
+    }
+
+    @Transactional
+    public void delete(String flightNumber) {
+        Flight flight = getFlightOrThrow(flightNumber);
+        if (bookingRepository.existsByFlightId(flight.getId())) {
+            throw new ConflictException("Cannot delete flight " + flight.getFlightNumber() + " because bookings exist");
+        }
+        flightRepository.delete(flight);
+    }
+
+    public Flight getFlightOrThrow(String flightNumber) {
+        String normalized = normalizeCode(flightNumber);
+        return flightRepository.findByFlightNumber(normalized)
+                .orElseThrow(() -> new ResourceNotFoundException("Flight not found: " + normalized));
+    }
+
+    private void validateReturnTime(FlightRequest request) {
+        if (request.tripType() == TripType.ROUND_TRIP) {
+            if (request.returnDepartureTime() == null || !request.returnDepartureTime().isAfter(request.departureTime())) {
+                throw new IllegalArgumentException("Return departure time must be after departure time for ROUND_TRIP");
+            }
+        }
+    }
+
+    private FlightResponse toResponse(Flight flight) {
+        Set<String> takenSeats = bookingRepository.findByFlightId(flight.getId()).stream()
+                .map(Booking::getSeatNumber)
+                .map(String::toUpperCase)
+                .collect(Collectors.toSet());
+
+        List<String> availableSeats = flight.getAircraftType().generateSeatMap().stream()
+                .filter(seat -> !takenSeats.contains(seat.toUpperCase()))
+                .toList();
+
+        return new FlightResponse(
+                flight.getFlightNumber(),
+                flight.getOrigin(),
+                flight.getDestination(),
+                flight.getDepartureTime(),
+                flight.getDurationMinutes(),
+                flight.getTripType(),
+                flight.getReturnDepartureTime(),
+                flight.getAircraftType(),
+                flight.isDeparted(),
+                availableSeats
+        );
+    }
+
+    private String normalizeCode(String value) {
+        return value.trim().toUpperCase();
+    }
+}
