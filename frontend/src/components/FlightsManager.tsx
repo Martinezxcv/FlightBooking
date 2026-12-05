@@ -195,6 +195,7 @@ export function FlightsManager({
         try {
             if (mode === "edit" && editingFlightNumber) {
                 const payload: FlightUpdateRequest = {
+                    flightNumber: editingFlightNumber.trim().toUpperCase(),
                     origin: origin.trim().toUpperCase(),
                     destination: destination.trim().toUpperCase(),
                     departureTime: normalizedDeparture,
@@ -327,46 +328,6 @@ export function FlightsManager({
             {errorMessage && (
                 <div className="rounded-lg border border-rose-500/40 bg-rose-950/40 p-3.5 text-sm text-rose-200">
                     {errorMessage}
-                </div>
-            )}
-
-            {flightDetail && (
-                <div className="space-y-2 rounded-lg border border-slate-800 bg-slate-950 p-4 text-xs text-slate-300">
-                    <div className="flex items-center justify-between">
-                        <span className="font-semibold text-slate-200">
-                            Szczegóły lotu:{" "}
-                            <span className="font-mono text-sky-400">{flightDetail.flightNumber}</span>
-                        </span>
-                        <span className="text-emerald-400">
-                            Wolne miejsca: {flightDetail.availableSeats.length}
-                        </span>
-                    </div>
-                    <p className="text-slate-400">
-                        Trasa: <strong className="text-slate-200">{flightDetail.origin}</strong> →{" "}
-                        <strong className="text-slate-200">{flightDetail.destination}</strong> · Typ:{" "}
-                        {flightDetail.tripType} · Maszyna: {flightDetail.aircraftType}
-                    </p>
-                    <p className="text-slate-400">
-                        Wylot: <span className="text-slate-200">{formatDateTime(detailDeparture)}</span>{" "}
-                        · Czas lotu:{" "}
-                        <span className="text-slate-200">
-                            {formatDuration(flightDetail.durationMinutes)}
-                        </span>{" "}
-                        · Przylot:{" "}
-                        <span className="text-emerald-300">{formatDateTime(detailArrival)}</span>
-                    </p>
-                    {flightDetail.returnDepartureTime && (
-                        <p className="text-slate-400">
-                            Powrót — wylot:{" "}
-                            <span className="text-slate-200">
-                                {formatDateTime(detailReturnDeparture)}
-                            </span>{" "}
-                            · Przylot:{" "}
-                            <span className="text-emerald-300">
-                                {formatDateTime(detailReturnArrival)}
-                            </span>
-                        </p>
-                    )}
                 </div>
             )}
 

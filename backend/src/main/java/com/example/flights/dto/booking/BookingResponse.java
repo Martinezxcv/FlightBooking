@@ -8,6 +8,8 @@ public record BookingResponse(
         String origin,
         String destination,
         LocalDateTime departureTime,
+        LocalDateTime arrivalTime,
+        Integer durationMinutes,
         String seatNumber,
         String firstName,
         String lastName,

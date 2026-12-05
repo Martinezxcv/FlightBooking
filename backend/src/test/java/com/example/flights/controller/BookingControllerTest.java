@@ -41,12 +41,16 @@ class BookingControllerTest {
     private BookingService bookingService;
 
     private BookingResponse sampleBooking() {
+        LocalDateTime departureTime = LocalDateTime.of(2026, 12, 20, 8, 30);
+        int durationMinutes = 165;
         return new BookingResponse(
                 "BK-1001",
                 "LO101",
                 "WAW",
                 "LHR",
-                LocalDateTime.of(2026, 12, 20, 8, 30),
+                departureTime,
+                departureTime.plusMinutes(durationMinutes),
+                durationMinutes,
                 "1A",
                 "Jan",
                 "Kowalski",

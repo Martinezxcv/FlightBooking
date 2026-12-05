@@ -66,7 +66,7 @@ class FlightControllerTest {
 
     @Test
     void shouldReturnAllFlights() throws Exception {
-        when(flightService.findAll(null, null)).thenReturn(List.of(sampleFlight()));
+        when(flightService.findAll(null, null, null)).thenReturn(List.of(sampleFlight()));
 
         mockMvc.perform(get("/api/flights"))
                 .andExpect(status().isOk())

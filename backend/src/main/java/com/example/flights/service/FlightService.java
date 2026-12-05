@@ -10,7 +10,9 @@ import com.example.flights.model.Flight;
 import com.example.flights.repository.BookingRepository;
 import com.example.flights.repository.FlightRepository;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -26,22 +28,44 @@ public class FlightService {
     private final FlightRepository flightRepository;
     private final BookingRepository bookingRepository;
 
-    public List<FlightResponse> findAll(String origin, String destination) {
-        return loadFlights(origin, destination).stream()
+    public List<FlightResponse> findAll(String origin, String destination, LocalDate departureDate) {
+        return loadFlights(origin, destination, departureDate).stream()
                 .map(this::toResponse)
                 .toList();
     }
 
-    public List<FlightResponse> findUpcoming(String origin, String destination) {
-        return loadFlights(origin, destination).stream()
+    public List<FlightResponse> findUpcoming(String origin, String destination, LocalDate departureDate) {
+        return loadFlights(origin, destination, departureDate).stream()
                 .filter(flight -> !flight.isDeparted())
                 .map(this::toResponse)
                 .toList();
     }
 
-    private List<Flight> loadFlights(String origin, String destination) {
+    private List<Flight> loadFlights(String origin, String destination, LocalDate departureDate) {
         String normalizedOrigin = (origin != null && !origin.isBlank()) ? origin.trim() : null;
         String normalizedDestination = (destination != null && !destination.isBlank()) ? destination.trim() : null;
+
+        LocalDateTime startOfDay = departureDate != null ? departureDate.atStartOfDay() : null;
+        LocalDateTime endOfDay = departureDate != null ? departureDate.atTime(LocalTime.MAX) : null;
+
+        if (startOfDay != null) {
+            if (normalizedOrigin != null && normalizedDestination != null) {
+                return flightRepository.findByOriginIgnoreCaseAndDestinationIgnoreCaseAndDepartureTimeBetween(
+                        normalizedOrigin, normalizedDestination, startOfDay, endOfDay
+                );
+            }
+            if (normalizedOrigin != null) {
+                return flightRepository.findByOriginIgnoreCaseAndDepartureTimeBetween(
+                        normalizedOrigin, startOfDay, endOfDay
+                );
+            }
+            if (normalizedDestination != null) {
+                return flightRepository.findByDestinationIgnoreCaseAndDepartureTimeBetween(
+                        normalizedDestination, startOfDay, endOfDay
+                );
+            }
+            return flightRepository.findByDepartureTimeBetween(startOfDay, endOfDay);
+        }
 
         if (normalizedOrigin != null && normalizedDestination != null) {
             return flightRepository.findByOriginIgnoreCaseAndDestinationIgnoreCase(

@@ -29,6 +29,7 @@ export interface FlightCreateRequest {
 }
 
 export interface FlightUpdateRequest {
+    flightNumber: string;
     origin: string;
     destination: string;
     departureTime: string;
@@ -58,6 +59,8 @@ export interface BookingResponse {
     origin: string;
     destination: string;
     departureTime: string;
+    arrivalTime?: string | null;
+    durationMinutes?: number | null;
     seatNumber: string;
     firstName: string;
     lastName: string;

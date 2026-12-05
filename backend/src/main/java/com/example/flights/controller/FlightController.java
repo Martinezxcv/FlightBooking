@@ -5,8 +5,10 @@ import com.example.flights.dto.flight.FlightResponse;
 import com.example.flights.service.FlightService;
 import jakarta.validation.Valid;
 import java.net.URI;
+import java.time.LocalDate;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -29,17 +31,19 @@ public class FlightController {
     @GetMapping
     public ResponseEntity<List<FlightResponse>> getAllFlights(
             @RequestParam(required = false) String origin,
-            @RequestParam(required = false) String destination
+            @RequestParam(required = false) String destination,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate departureDate
     ) {
-        return ResponseEntity.ok(flightService.findAll(origin, destination));
+        return ResponseEntity.ok(flightService.findAll(origin, destination, departureDate));
     }
 
     @GetMapping("/upcoming")
     public ResponseEntity<List<FlightResponse>> getAllUpcomingFlights(
             @RequestParam(required = false) String origin,
-            @RequestParam(required = false) String destination
+            @RequestParam(required = false) String destination,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate departureDate
     ) {
-        return ResponseEntity.ok(flightService.findUpcoming(origin, destination));
+        return ResponseEntity.ok(flightService.findUpcoming(origin, destination, departureDate));
     }
 
     @GetMapping("/{flightNumber}")

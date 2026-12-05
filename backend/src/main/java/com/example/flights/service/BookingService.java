@@ -11,6 +11,8 @@ import com.example.flights.model.Flight;
 import com.example.flights.model.Passenger;
 import com.example.flights.notification.EmailSender;
 import com.example.flights.repository.BookingRepository;
+
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -152,12 +154,18 @@ public class BookingService {
 
     private BookingResponse toResponse(Booking booking) {
         Flight flight = booking.getFlight();
+        LocalDateTime arrivalTime = flight.getDepartureTime() != null
+                ? flight.getDepartureTime().plusMinutes(flight.getDurationMinutes())
+                : null;
+
         return new BookingResponse(
                 booking.getBookingNumber(),
                 flight.getFlightNumber(),
                 flight.getOrigin(),
                 flight.getDestination(),
                 flight.getDepartureTime(),
+                arrivalTime,
+                flight.getDurationMinutes(),
                 booking.getSeatNumber(),
                 booking.getFirstName(),
                 booking.getLastName(),

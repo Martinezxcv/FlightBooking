@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { UserPlus, Trash2 } from "lucide-react";
 import { apiRequest } from "../api/client";
 import {
     ApiClientError,
@@ -10,13 +11,45 @@ import {
 
 interface BookingFormProps {
     flight: FlightResponse | null;
+    initialPassengerCount?: number;
     onBookingCreated: (booking: BookingResponse) => void;
+}
+
+interface PassengerDraft {
+    id: string;
+    seatNumber: string;
+    firstName: string;
+    lastName: string;
+    email: string;
+    phoneNumber: string;
 }
 
 interface CabinLayout {
     leftLetters: string[];
     rightLetters: string[];
     defaultRows: number;
+}
+
+function createEmptyPassenger(defaultSeat = ""): PassengerDraft {
+    return {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        seatNumber: defaultSeat,
+        firstName: "",
+        lastName: "",
+        email: "",
+        phoneNumber: "",
+    };
+}
+
+function buildInitialPassengers(
+    flight: FlightResponse | null,
+    count = 1
+): PassengerDraft[] {
+    if (!flight) return [createEmptyPassenger("")];
+    const targetCount = Math.max(1, Math.min(count, Math.max(1, flight.availableSeats.length)));
+    return Array.from({ length: targetCount }, (_, idx) =>
+        createEmptyPassenger(flight.availableSeats[idx] ?? "")
+    );
 }
 
 function getCabinLayout(aircraftType: AircraftType): CabinLayout {
@@ -109,23 +142,28 @@ function formatDuration(minutes: number): string {
     return `${hours} h ${mins} min`;
 }
 
-export function BookingForm({ flight, onBookingCreated }: BookingFormProps) {
-    const [seatNumber, setSeatNumber] = useState("");
-    const [firstName, setFirstName] = useState("");
-    const [lastName, setLastName] = useState("");
-    const [email, setEmail] = useState("");
-    const [phoneNumber, setPhoneNumber] = useState("");
+export function BookingForm({
+                                flight,
+                                initialPassengerCount = 1,
+                                onBookingCreated,
+                            }: BookingFormProps) {
+    const [passengers, setPassengers] = useState<PassengerDraft[]>(() =>
+        buildInitialPassengers(flight, initialPassengerCount)
+    );
+    const [activePassengerIndex, setActivePassengerIndex] = useState(0);
 
     const [submitting, setSubmitting] = useState(false);
     const [generalError, setGeneralError] = useState<string | null>(null);
     const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-    const [createdBooking, setCreatedBooking] = useState<BookingResponse | null>(null);
+    const [createdBookings, setCreatedBookings] = useState<BookingResponse[]>([]);
 
     useEffect(() => {
-        setSeatNumber(flight?.availableSeats[0] ?? "");
+        setPassengers(buildInitialPassengers(flight, initialPassengerCount));
+        setActivePassengerIndex(0);
         setGeneralError(null);
         setFieldErrors({});
-    }, [flight?.flightNumber, flight?.availableSeats]);
+        setCreatedBookings([]);
+    }, [flight?.flightNumber, initialPassengerCount]);
 
     if (!flight) {
         return (
@@ -139,6 +177,20 @@ export function BookingForm({ flight, onBookingCreated }: BookingFormProps) {
     const layout = getCabinLayout(flight.aircraftType);
     const rows = getSeatRows(flight.availableSeats, flight.occupiedSeats ?? [], layout);
 
+    const safeActiveIndex = Math.min(activePassengerIndex, passengers.length - 1);
+    const activePassenger = passengers[safeActiveIndex];
+
+    const selectedByOtherPassengers = new Set(
+        passengers
+            .filter((_, idx) => idx !== safeActiveIndex)
+            .map((p) => p.seatNumber.trim().toUpperCase())
+            .filter(Boolean)
+    );
+
+    const allSelectedSeats = new Set(
+        passengers.map((p) => p.seatNumber.trim().toUpperCase()).filter(Boolean)
+    );
+
     const departureDate = parseLocalDate(flight.departureTime);
     const arrivalDate =
         parseLocalDate(flight.arrivalTime) ??
@@ -149,62 +201,163 @@ export function BookingForm({ flight, onBookingCreated }: BookingFormProps) {
         parseLocalDate(flight.returnArrivalTime) ??
         (returnDepartureDate ? addMinutes(returnDepartureDate, flight.durationMinutes) : null);
 
+    function updatePassengerField(
+        index: number,
+        field: keyof Omit<PassengerDraft, "id">,
+        value: string
+    ) {
+        setPassengers((prev) =>
+            prev.map((p, idx) => (idx === index ? { ...p, [field]: value } : p))
+        );
+        const errKey = `${index}.${field}`;
+        if (fieldErrors[errKey]) {
+            setFieldErrors((prev) => {
+                const { [errKey]: _removed, ...rest } = prev;
+                return rest;
+            });
+        }
+    }
+
+    function handleAddPassenger() {
+        if (!flight) return;
+        const usedSeats = new Set(
+            passengers.map((p) => p.seatNumber.trim().toUpperCase()).filter(Boolean)
+        );
+        const nextFreeSeat =
+            flight.availableSeats.find((s) => !usedSeats.has(s.toUpperCase())) ?? "";
+
+        setPassengers((prev) => {
+            const next = [...prev, createEmptyPassenger(nextFreeSeat)];
+            setActivePassengerIndex(next.length - 1);
+            return next;
+        });
+    }
+
+    function handleRemovePassenger(index: number) {
+        if (passengers.length <= 1) return;
+        setPassengers((prev) => prev.filter((_, idx) => idx !== index));
+        setActivePassengerIndex((prev) => Math.max(0, prev >= index ? prev - 1 : prev));
+    }
+
+    function handleSelectSeat(code: string) {
+        if (selectedByOtherPassengers.has(code)) {
+            setGeneralError(
+                `Miejsce ${code} jest już wybrane dla innego pasażera w tej rezerwacji.`
+            );
+            return;
+        }
+        setGeneralError(null);
+
+        setPassengers((prev) => {
+            const updated = prev.map((p, idx) =>
+                idx === safeActiveIndex ? { ...p, seatNumber: code } : p
+            );
+            const nextUnassigned = updated.findIndex(
+                (p, idx) => idx > safeActiveIndex && !p.seatNumber.trim()
+            );
+            if (nextUnassigned !== -1) {
+                setActivePassengerIndex(nextUnassigned);
+            }
+            return updated;
+        });
+    }
+
     async function handleSubmit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
         if (!flight) return;
 
         setGeneralError(null);
         setFieldErrors({});
-        setCreatedBooking(null);
+        setCreatedBookings([]);
 
-        const normalizedPhone = normalizePhone(phoneNumber);
-        const phoneError = validatePhone(normalizedPhone);
-        if (phoneError) {
-            setFieldErrors({ phoneNumber: phoneError });
+        // Sprawdzenie duplikatów miejsc w ramach jednego formularza przed wysyłką
+        const seatOwner = new Map<string, number>();
+        const duplicateErrors: Record<string, string> = {};
+        passengers.forEach((p, idx) => {
+            const normalizedSeat = p.seatNumber.trim().toUpperCase();
+            if (!normalizedSeat) {
+                duplicateErrors[`${idx}.seatNumber`] = "Wybierz numer miejsca.";
+                return;
+            }
+            const previousOwner = seatOwner.get(normalizedSeat);
+            if (previousOwner !== undefined) {
+                duplicateErrors[`${idx}.seatNumber`] = `Miejsce ${normalizedSeat} wybrano już dla pasażera #${previousOwner + 1}.`;
+            } else {
+                seatOwner.set(normalizedSeat, idx);
+            }
+        });
+
+        if (Object.keys(duplicateErrors).length > 0) {
+            setFieldErrors(duplicateErrors);
+            setGeneralError("Popraw zaznaczone miejsca przed wysłaniem rezerwacji.");
             return;
         }
 
         setSubmitting(true);
+        const succeeded: BookingResponse[] = [];
 
-        const payload: BookingCreateRequest = {
-            flightNumber: flight.flightNumber,
-            seatNumber: seatNumber.trim().toUpperCase(),
-            firstName: firstName.trim(),
-            lastName: lastName.trim(),
-            email: email.trim(),
-            phoneNumber: normalizedPhone,
-        };
-
-        try {
-            const created = await apiRequest<BookingResponse>("/bookings", {
-                method: "POST",
-                body: JSON.stringify(payload),
-            });
-
-            setCreatedBooking(created);
-            setFirstName("");
-            setLastName("");
-            setEmail("");
-            setPhoneNumber("");
-            onBookingCreated(created);
-        } catch (err: unknown) {
-            if (err instanceof ApiClientError) {
-                setGeneralError(`${err.status}: ${err.message}`);
-                if (err.fieldErrors) {
-                    setFieldErrors(err.fieldErrors);
+        for (let i = 0; i < passengers.length; i++) {
+            const p = passengers[i];
+            const normalizedPhone = normalizePhone(p.phoneNumber);
+            const phoneError = validatePhone(normalizedPhone);
+            if (phoneError) {
+                setFieldErrors({ [`${i}.phoneNumber`]: phoneError });
+                if (succeeded.length > 0) {
+                    setCreatedBookings(succeeded);
+                    onBookingCreated(succeeded[succeeded.length - 1]);
                 }
-            } else {
-                setGeneralError("Nie udało się wysłać rezerwacji.");
+                setSubmitting(false);
+                return;
             }
-        } finally {
-            setSubmitting(false);
+
+            const payload: BookingCreateRequest = {
+                flightNumber: flight.flightNumber,
+                seatNumber: p.seatNumber.trim().toUpperCase(),
+                firstName: p.firstName.trim(),
+                lastName: p.lastName.trim(),
+                email: p.email.trim(),
+                phoneNumber: normalizedPhone,
+            };
+
+            try {
+                const created = await apiRequest<BookingResponse>("/bookings", {
+                    method: "POST",
+                    body: JSON.stringify(payload),
+                });
+                succeeded.push(created);
+                onBookingCreated(created);
+            } catch (err: unknown) {
+                setCreatedBookings(succeeded);
+                if (err instanceof ApiClientError) {
+                    setGeneralError(
+                        `Błąd dla pasażera #${i + 1} (${p.firstName || "bez imienia"}): ${err.status} — ${err.message}`
+                    );
+                    if (err.fieldErrors) {
+                        const mapped: Record<string, string> = {};
+                        for (const [key, msg] of Object.entries(err.fieldErrors)) {
+                            mapped[`${i}.${key}`] = msg;
+                        }
+                        setFieldErrors(mapped);
+                    }
+                } else {
+                    setGeneralError(`Nie udało się utworzyć rezerwacji dla pasażera #${i + 1}.`);
+                }
+                setSubmitting(false);
+                return;
+            }
         }
+
+        setCreatedBookings(succeeded);
+        setPassengers([createEmptyPassenger("")]);
+        setActivePassengerIndex(0);
+        setSubmitting(false);
     }
 
     function renderSeatButton(row: number, letter: string) {
         const code = `${row}${letter}`;
         const isAvailable = availableSet.has(code);
-        const isSelected = seatNumber.toUpperCase() === code;
+        const isActiveSelected = activePassenger?.seatNumber.trim().toUpperCase() === code;
+        const isOtherSelected = selectedByOtherPassengers.has(code);
 
         if (!isAvailable) {
             return (
@@ -220,13 +373,27 @@ export function BookingForm({ flight, onBookingCreated }: BookingFormProps) {
             );
         }
 
+        if (isOtherSelected) {
+            return (
+                <button
+                    key={code}
+                    type="button"
+                    disabled
+                    title={`Miejsce ${code} wybrane dla innego pasażera`}
+                    className="h-7 w-9 cursor-not-allowed rounded border border-amber-500/50 bg-amber-950/70 font-mono text-xs font-medium text-amber-200"
+                >
+                    {code}
+                </button>
+            );
+        }
+
         return (
             <button
                 key={code}
                 type="button"
-                onClick={() => setSeatNumber(code)}
+                onClick={() => handleSelectSeat(code)}
                 className={`h-7 w-9 rounded font-mono text-xs font-medium transition ${
-                    isSelected
+                    isActiveSelected
                         ? "bg-sky-500 text-slate-950"
                         : "bg-slate-800 text-slate-200 hover:bg-slate-700"
                 }`}
@@ -292,18 +459,25 @@ export function BookingForm({ flight, onBookingCreated }: BookingFormProps) {
                 )}
 
                 <p className="text-xs text-slate-400">
-                    Samolot: {flight.aircraftType} · Wolnych miejsc: {flight.availableSeats.length}
+                    Samolot: {flight.aircraftType} · Wolnych miejsc: {flight.availableSeats.length} ·
+                    Pasażerów: {passengers.length}
                 </p>
             </div>
 
-            {createdBooking && (
-                <div className="rounded-lg border border-emerald-500/40 bg-emerald-950/40 p-4 text-sm text-emerald-200">
-                    Utworzono rezerwację{" "}
-                    <strong className="font-mono text-emerald-300">
-                        {createdBooking.bookingNumber}
-                    </strong>{" "}
-                    na miejsce <strong className="font-mono">{createdBooking.seatNumber}</strong> dla{" "}
-                    {createdBooking.firstName} {createdBooking.lastName}.
+            {createdBookings.length > 0 && (
+                <div className="space-y-1.5 rounded-lg border border-emerald-500/40 bg-emerald-950/40 p-4 text-sm text-emerald-200">
+                    <p className="font-semibold text-emerald-300">
+                        Utworzono rezerwacji: {createdBookings.length}
+                    </p>
+                    <ul className="space-y-1 text-xs">
+                        {createdBookings.map((b) => (
+                            <li key={b.bookingNumber}>
+                                <strong className="font-mono">{b.bookingNumber}</strong> — miejsce{" "}
+                                <strong className="font-mono">{b.seatNumber}</strong> ({b.firstName}{" "}
+                                {b.lastName})
+                            </li>
+                        ))}
+                    </ul>
                 </div>
             )}
 
@@ -313,34 +487,42 @@ export function BookingForm({ flight, onBookingCreated }: BookingFormProps) {
                 </div>
             )}
 
-            <form onSubmit={handleSubmit} noValidate className="space-y-4">
+            <form onSubmit={handleSubmit} noValidate className="space-y-5">
                 <div>
-                    <div className="mb-2 flex items-center justify-between">
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                         <label className="block text-sm font-medium text-slate-200">
-                            Wybierz miejsce
+                            Wybierz miejsce dla:{" "}
+                            <span className="font-semibold text-sky-400">
+                                Pasażer #{safeActiveIndex + 1}
+                                {activePassenger?.firstName ? ` (${activePassenger.firstName})` : ""}
+                            </span>
                         </label>
                         <div className="flex items-center gap-3 text-[11px] text-slate-400">
-              <span className="flex items-center gap-1">
-                <span className="inline-block h-2.5 w-2.5 rounded-sm bg-slate-800" />
-                Wolne
-              </span>
                             <span className="flex items-center gap-1">
-                <span className="inline-block h-2.5 w-2.5 rounded-sm bg-sky-500" />
-                Wybrane
-              </span>
+                                <span className="inline-block h-2.5 w-2.5 rounded-sm bg-slate-800" />
+                                Wolne
+                            </span>
                             <span className="flex items-center gap-1">
-                <span className="inline-block h-2.5 w-2.5 rounded-sm border border-rose-500/40 bg-rose-950/80" />
-                Zajęte
-              </span>
+                                <span className="inline-block h-2.5 w-2.5 rounded-sm bg-sky-500" />
+                                Aktywne
+                            </span>
+                            <span className="flex items-center gap-1">
+                                <span className="inline-block h-2.5 w-2.5 rounded-sm border border-amber-500/50 bg-amber-950/70" />
+                                Inny pasażer
+                            </span>
+                            <span className="flex items-center gap-1">
+                                <span className="inline-block h-2.5 w-2.5 rounded-sm border border-rose-500/40 bg-rose-950/80" />
+                                Zajęte
+                            </span>
                         </div>
                     </div>
 
-                    <div className="mb-2 max-h-60 space-y-1.5 overflow-y-auto rounded-lg border border-slate-800 bg-slate-950 p-3">
+                    <div className="max-h-60 space-y-1.5 overflow-y-auto rounded-lg border border-slate-800 bg-slate-950 p-3">
                         {rows.map((row) => (
                             <div key={row} className="flex items-center justify-center gap-2">
-                <span className="w-6 text-right font-mono text-[11px] text-slate-500">
-                  {row}
-                </span>
+                                <span className="w-6 text-right font-mono text-[11px] text-slate-500">
+                                    {row}
+                                </span>
 
                                 <div className="flex gap-1">
                                     {layout.leftLetters.map((letter) => renderSeatButton(row, letter))}
@@ -354,101 +536,192 @@ export function BookingForm({ flight, onBookingCreated }: BookingFormProps) {
                             </div>
                         ))}
                     </div>
-
-                    <input
-                        type="text"
-                        value={seatNumber}
-                        onChange={(e) => setSeatNumber(e.target.value)}
-                        placeholder="np. 12A"
-                        className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-sm text-white focus:border-sky-500 focus:outline-none"
-                    />
-                    {fieldErrors.seatNumber && (
-                        <p className="mt-1 text-xs text-rose-400">{fieldErrors.seatNumber}</p>
-                    )}
                 </div>
 
-                <div className="grid gap-4 sm:grid-cols-2">
-                    <div>
-                        <label className="mb-1 block text-sm font-medium text-slate-200">
-                            Imię
-                        </label>
-                        <input
-                            type="text"
-                            value={firstName}
-                            onChange={(e) => setFirstName(e.target.value)}
-                            placeholder="Jan"
-                            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-sky-500 focus:outline-none"
-                        />
-                        {fieldErrors.firstName && (
-                            <p className="mt-1 text-xs text-rose-400">{fieldErrors.firstName}</p>
-                        )}
+                <div className="space-y-4">
+                    <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-medium text-slate-200">
+                            Dane pasażerów i miejsc ({passengers.length})
+                        </span>
+                        <button
+                            type="button"
+                            onClick={handleAddPassenger}
+                            disabled={
+                                passengers.length >= flight.availableSeats.length ||
+                                allSelectedSeats.size >= flight.availableSeats.length
+                            }
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/10 px-3 py-1.5 text-xs font-semibold text-sky-300 transition hover:bg-sky-500/20 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                            <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Dodaj pasażera</span>
+                        </button>
                     </div>
 
-                    <div>
-                        <label className="mb-1 block text-sm font-medium text-slate-200">
-                            Nazwisko
-                        </label>
-                        <input
-                            type="text"
-                            value={lastName}
-                            onChange={(e) => setLastName(e.target.value)}
-                            placeholder="Kowalski"
-                            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-sky-500 focus:outline-none"
-                        />
-                        {fieldErrors.lastName && (
-                            <p className="mt-1 text-xs text-rose-400">{fieldErrors.lastName}</p>
-                        )}
-                    </div>
-                </div>
+                    {passengers.map((passenger, index) => {
+                        const isActive = index === safeActiveIndex;
+                        return (
+                            <div
+                                key={passenger.id}
+                                onClick={() => setActivePassengerIndex(index)}
+                                className={`space-y-3 rounded-xl border p-4 transition ${
+                                    isActive
+                                        ? "border-sky-500/70 bg-slate-950/90"
+                                        : "border-slate-800 bg-slate-950/50"
+                                }`}
+                            >
+                                <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 pb-2">
+                                    <div className="flex items-center gap-2">
+                                        <span className="rounded bg-slate-800 px-2 py-0.5 font-mono text-xs font-semibold text-sky-400">
+                                            Pasażer #{index + 1}
+                                        </span>
+                                        {isActive && (
+                                            <span className="text-[11px] text-sky-300">
+                                                Wybiera miejsce na mapie
+                                            </span>
+                                        )}
+                                    </div>
 
-                <div className="grid gap-4 sm:grid-cols-2">
-                    <div>
-                        <label className="mb-1 block text-sm font-medium text-slate-200">
-                            E-mail
-                        </label>
-                        <input
-                            type="email"
-                            value={email}
-                            onChange={(e) => setEmail(e.target.value)}
-                            placeholder="jan.kowalski@example.com"
-                            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-sky-500 focus:outline-none"
-                        />
-                        {fieldErrors.email && (
-                            <p className="mt-1 text-xs text-rose-400">{fieldErrors.email}</p>
-                        )}
-                    </div>
+                                    {passengers.length > 1 && (
+                                        <button
+                                            type="button"
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                handleRemovePassenger(index);
+                                            }}
+                                            className="inline-flex items-center gap-1 rounded border border-rose-500/30 bg-rose-950/50 px-2 py-1 text-xs text-rose-200 hover:bg-rose-900/60"
+                                        >
+                                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                            <span>Usuń</span>
+                                        </button>
+                                    )}
+                                </div>
 
-                    <div>
-                        <label className="mb-1 block text-sm font-medium text-slate-200">
-                            Telefon
-                        </label>
-                        <input
-                            type="tel"
-                            value={phoneNumber}
-                            onChange={(e) => {
-                                setPhoneNumber(e.target.value);
-                                if (fieldErrors.phoneNumber) {
-                                    setFieldErrors((prev) => {
-                                        const { phoneNumber: _removed, ...rest } = prev;
-                                        return rest;
-                                    });
-                                }
-                            }}
-                            placeholder="+48500111222"
-                            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-sky-500 focus:outline-none"
-                        />
-                        {fieldErrors.phoneNumber && (
-                            <p className="mt-1 text-xs text-rose-400">{fieldErrors.phoneNumber}</p>
-                        )}
-                    </div>
+                                <div>
+                                    <label className="mb-1 block text-xs font-medium text-slate-300">
+                                        Miejsce
+                                    </label>
+                                    <input
+                                        type="text"
+                                        value={passenger.seatNumber}
+                                        onChange={(e) =>
+                                            updatePassengerField(
+                                                index,
+                                                "seatNumber",
+                                                e.target.value.toUpperCase()
+                                            )
+                                        }
+                                        placeholder="np. 12A"
+                                        className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 font-mono text-sm text-white focus:border-sky-500 focus:outline-none"
+                                    />
+                                    {fieldErrors[`${index}.seatNumber`] && (
+                                        <p className="mt-1 text-xs text-rose-400">
+                                            {fieldErrors[`${index}.seatNumber`]}
+                                        </p>
+                                    )}
+                                </div>
+
+                                <div className="grid gap-3 sm:grid-cols-2">
+                                    <div>
+                                        <label className="mb-1 block text-xs font-medium text-slate-300">
+                                            Imię
+                                        </label>
+                                        <input
+                                            type="text"
+                                            value={passenger.firstName}
+                                            onChange={(e) =>
+                                                updatePassengerField(index, "firstName", e.target.value)
+                                            }
+                                            placeholder="Jan"
+                                            className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white focus:border-sky-500 focus:outline-none"
+                                        />
+                                        {fieldErrors[`${index}.firstName`] && (
+                                            <p className="mt-1 text-xs text-rose-400">
+                                                {fieldErrors[`${index}.firstName`]}
+                                            </p>
+                                        )}
+                                    </div>
+
+                                    <div>
+                                        <label className="mb-1 block text-xs font-medium text-slate-300">
+                                            Nazwisko
+                                        </label>
+                                        <input
+                                            type="text"
+                                            value={passenger.lastName}
+                                            onChange={(e) =>
+                                                updatePassengerField(index, "lastName", e.target.value)
+                                            }
+                                            placeholder="Kowalski"
+                                            className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white focus:border-sky-500 focus:outline-none"
+                                        />
+                                        {fieldErrors[`${index}.lastName`] && (
+                                            <p className="mt-1 text-xs text-rose-400">
+                                                {fieldErrors[`${index}.lastName`]}
+                                            </p>
+                                        )}
+                                    </div>
+                                </div>
+
+                                <div className="grid gap-3 sm:grid-cols-2">
+                                    <div>
+                                        <label className="mb-1 block text-xs font-medium text-slate-300">
+                                            E-mail
+                                        </label>
+                                        <input
+                                            type="email"
+                                            value={passenger.email}
+                                            onChange={(e) =>
+                                                updatePassengerField(index, "email", e.target.value)
+                                            }
+                                            placeholder="jan.kowalski@example.com"
+                                            className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white focus:border-sky-500 focus:outline-none"
+                                        />
+                                        {fieldErrors[`${index}.email`] && (
+                                            <p className="mt-1 text-xs text-rose-400">
+                                                {fieldErrors[`${index}.email`]}
+                                            </p>
+                                        )}
+                                    </div>
+
+                                    <div>
+                                        <label className="mb-1 block text-xs font-medium text-slate-300">
+                                            Telefon
+                                        </label>
+                                        <input
+                                            type="tel"
+                                            value={passenger.phoneNumber}
+                                            onChange={(e) =>
+                                                updatePassengerField(index, "phoneNumber", e.target.value)
+                                            }
+                                            placeholder="+48500111222"
+                                            className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white focus:border-sky-500 focus:outline-none"
+                                        />
+                                        {fieldErrors[`${index}.phoneNumber`] && (
+                                            <p className="mt-1 text-xs text-rose-400">
+                                                {fieldErrors[`${index}.phoneNumber`]}
+                                            </p>
+                                        )}
+                                    </div>
+                                </div>
+                            </div>
+                        );
+                    })}
                 </div>
 
                 <button
                     type="submit"
-                    disabled={submitting || flight.departed || flight.availableSeats.length === 0}
+                    disabled={
+                        submitting ||
+                        flight.departed ||
+                        flight.availableSeats.length < passengers.length
+                    }
                     className="w-full rounded-lg bg-sky-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                    {submitting ? "Rezerwowanie..." : "Potwierdź rezerwację"}
+                    {submitting
+                        ? "Rezerwowanie..."
+                        : passengers.length > 1
+                            ? `Potwierdź rezerwację (${passengers.length} pasażerów)`
+                            : "Potwierdź rezerwację"}
                 </button>
             </form>
         </div>

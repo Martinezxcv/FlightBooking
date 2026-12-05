@@ -28,10 +28,10 @@ class FlightRepositoryTest {
     void shouldFindAndCheckFlightByNumberAndRoute() {
         Flight saved = flightRepository.saveAndFlush(Flight.builder()
                 .flightNumber("LO555")
-                .origin("GDN")
-                .destination("CPH")
+                .origin("SZZ")
+                .destination("BCN")
                 .departureTime(LocalDateTime.now().plusDays(3))
-                .durationMinutes(95)
+                .durationMinutes(165)
                 .tripType(TripType.ONE_WAY)
                 .aircraftType(AircraftType.EMBRAER_E195)
                 .build());
@@ -43,7 +43,7 @@ class FlightRepositoryTest {
                 .isEqualTo(saved.getId());
         assertThat(flightRepository.existsByFlightNumber("LO555")).isTrue();
         assertThat(flightRepository.existsByFlightNumberAndIdNot("LO555", saved.getId())).isFalse();
-        assertThat(flightRepository.findByOriginIgnoreCaseAndDestinationIgnoreCase("gdn", "cph"))
+        assertThat(flightRepository.findByOriginIgnoreCaseAndDestinationIgnoreCase("szz", "bcn"))
                 .hasSize(1);
     }
 
