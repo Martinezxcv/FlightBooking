@@ -9,6 +9,8 @@ import com.example.flights.model.Booking;
 import com.example.flights.model.Flight;
 import com.example.flights.repository.BookingRepository;
 import com.example.flights.repository.FlightRepository;
+
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -38,11 +40,20 @@ public class FlightService {
     }
 
     private List<Flight> loadFlights(String origin, String destination) {
-        if (origin != null && !origin.isBlank() && destination != null && !destination.isBlank()) {
+        String normalizedOrigin = (origin != null && !origin.isBlank()) ? origin.trim() : null;
+        String normalizedDestination = (destination != null && !destination.isBlank()) ? destination.trim() : null;
+
+        if (normalizedOrigin != null && normalizedDestination != null) {
             return flightRepository.findByOriginIgnoreCaseAndDestinationIgnoreCase(
-                    origin.trim(),
-                    destination.trim()
+                    normalizedOrigin,
+                    normalizedDestination
             );
+        }
+        if (normalizedOrigin != null) {
+            return flightRepository.findByOriginIgnoreCase(normalizedOrigin);
+        }
+        if (normalizedDestination != null) {
+            return flightRepository.findByDestinationIgnoreCase(normalizedDestination);
         }
         return flightRepository.findAll();
     }
@@ -128,14 +139,24 @@ public class FlightService {
                 .filter(seat -> !takenSeats.contains(seat.toUpperCase()))
                 .toList();
 
+        LocalDateTime arrivalTime = flight.getDepartureTime() != null
+                ? flight.getDepartureTime().plusMinutes(flight.getDurationMinutes())
+                : null;
+
+        LocalDateTime returnArrivalTime = flight.getReturnDepartureTime() != null
+                ? flight.getReturnDepartureTime().plusMinutes(flight.getDurationMinutes())
+                : null;
+
         return new FlightResponse(
                 flight.getFlightNumber(),
                 flight.getOrigin(),
                 flight.getDestination(),
                 flight.getDepartureTime(),
+                arrivalTime,
                 flight.getDurationMinutes(),
                 flight.getTripType(),
                 flight.getReturnDepartureTime(),
+                returnArrivalTime,
                 flight.getAircraftType(),
                 flight.isDeparted(),
                 availableSeats

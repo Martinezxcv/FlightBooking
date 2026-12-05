@@ -79,6 +79,36 @@ function validatePhone(normalizedPhone: string): string | null {
     return null;
 }
 
+function parseLocalDate(isoValue?: string | null): Date | null {
+    if (!isoValue) return null;
+    const parsed = new Date(isoValue);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+function addMinutes(date: Date, minutes: number): Date {
+    return new Date(date.getTime() + minutes * 60_000);
+}
+
+function formatDateTime(date: Date | null): string {
+    if (!date) return "—";
+    return date.toLocaleString("pl-PL", {
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+    });
+}
+
+function formatDuration(minutes: number): string {
+    if (minutes <= 0) return "0 min";
+    const hours = Math.floor(minutes / 60);
+    const mins = minutes % 60;
+    if (hours === 0) return `${mins} min`;
+    if (mins === 0) return `${hours} h`;
+    return `${hours} h ${mins} min`;
+}
+
 export function BookingForm({ flight, onBookingCreated }: BookingFormProps) {
     const [seatNumber, setSeatNumber] = useState("");
     const [firstName, setFirstName] = useState("");
@@ -108,6 +138,16 @@ export function BookingForm({ flight, onBookingCreated }: BookingFormProps) {
     const availableSet = new Set(flight.availableSeats.map((s) => s.toUpperCase()));
     const layout = getCabinLayout(flight.aircraftType);
     const rows = getSeatRows(flight.availableSeats, flight.occupiedSeats ?? [], layout);
+
+    const departureDate = parseLocalDate(flight.departureTime);
+    const arrivalDate =
+        parseLocalDate(flight.arrivalTime) ??
+        (departureDate ? addMinutes(departureDate, flight.durationMinutes) : null);
+
+    const returnDepartureDate = parseLocalDate(flight.returnDepartureTime);
+    const returnArrivalDate =
+        parseLocalDate(flight.returnArrivalTime) ??
+        (returnDepartureDate ? addMinutes(returnDepartureDate, flight.durationMinutes) : null);
 
     async function handleSubmit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
@@ -198,17 +238,60 @@ export function BookingForm({ flight, onBookingCreated }: BookingFormProps) {
 
     return (
         <div className="space-y-5 rounded-xl border border-slate-800 bg-slate-900 p-6">
-            <div className="border-b border-slate-800 pb-4">
-                <div className="flex items-center justify-between">
+            <div className="space-y-3 border-b border-slate-800 pb-4">
+                <div className="flex items-center justify-between gap-2">
                     <h3 className="text-lg font-semibold text-white">
                         Rezerwacja lotu{" "}
                         <span className="font-mono text-sky-400">{flight.flightNumber}</span>
                     </h3>
-                    <span className="rounded bg-slate-800 px-2.5 py-1 text-xs text-slate-300">
-            {flight.origin} → {flight.destination}
-          </span>
+                    <span className="rounded bg-slate-800 px-2.5 py-1 font-mono text-xs text-slate-200">
+                        {flight.origin} → {flight.destination}
+                    </span>
                 </div>
-                <p className="mt-1 text-xs text-slate-400">
+
+                <div className="grid gap-2 rounded-lg border border-slate-800/90 bg-slate-950/70 p-3 text-xs sm:grid-cols-3">
+                    <div>
+                        <span className="block text-slate-400">Wylot ({flight.origin})</span>
+                        <span className="font-medium text-slate-100">
+                            {formatDateTime(departureDate)}
+                        </span>
+                    </div>
+                    <div>
+                        <span className="block text-slate-400">Przylot ({flight.destination})</span>
+                        <span className="font-medium text-emerald-300">
+                            {formatDateTime(arrivalDate)}
+                        </span>
+                    </div>
+                    <div>
+                        <span className="block text-slate-400">Czas lotu</span>
+                        <span className="font-medium text-slate-100">
+                            {formatDuration(flight.durationMinutes)}
+                        </span>
+                    </div>
+                </div>
+
+                {flight.tripType === "ROUND_TRIP" && returnDepartureDate && (
+                    <div className="grid gap-2 rounded-lg border border-slate-800/70 bg-slate-950/40 p-3 text-xs sm:grid-cols-2">
+                        <div>
+                            <span className="block text-slate-400">
+                                Powrót — wylot ({flight.destination})
+                            </span>
+                            <span className="font-medium text-slate-200">
+                                {formatDateTime(returnDepartureDate)}
+                            </span>
+                        </div>
+                        <div>
+                            <span className="block text-slate-400">
+                                Powrót — przylot ({flight.origin})
+                            </span>
+                            <span className="font-medium text-emerald-300">
+                                {formatDateTime(returnArrivalDate)}
+                            </span>
+                        </div>
+                    </div>
+                )}
+
+                <p className="text-xs text-slate-400">
                     Samolot: {flight.aircraftType} · Wolnych miejsc: {flight.availableSeats.length}
                 </p>
             </div>

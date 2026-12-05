@@ -42,14 +42,22 @@ class FlightControllerTest {
     private FlightService flightService;
 
     private FlightResponse sampleFlight() {
+        LocalDateTime departureTime = LocalDateTime.of(2026, 12, 20, 8, 30);
+        int durationMinutes = 165;
+        LocalDateTime arrivalTime = departureTime.plusMinutes(durationMinutes);
+        LocalDateTime returnDepartureTime = LocalDateTime.of(2026, 12, 27, 18, 0);
+        LocalDateTime returnArrivalTime = returnDepartureTime.plusMinutes(durationMinutes);
+
         return new FlightResponse(
                 "LO101",
                 "WAW",
                 "LHR",
-                LocalDateTime.of(2026, 12, 20, 8, 30),
-                165,
+                departureTime,
+                arrivalTime,
+                durationMinutes,
                 TripType.ROUND_TRIP,
-                LocalDateTime.of(2026, 12, 27, 18, 0),
+                returnDepartureTime,
+                returnArrivalTime,
                 AircraftType.BOEING_737_800,
                 false,
                 List.of("1A", "1B", "1C")

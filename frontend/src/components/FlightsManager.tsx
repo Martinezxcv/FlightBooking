@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { apiRequest } from "../api/client";
 import {
     ApiClientError,
@@ -40,6 +40,47 @@ function normalizeLocalDateTime(value: string): string | null {
     return trimmed.length === 16 ? `${trimmed}:00` : trimmed;
 }
 
+function parseDate(isoString: string | null | undefined): Date | null {
+    if (!isoString) return null;
+    const parsed = new Date(isoString);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+function addMinutes(date: Date, minutes: number): Date {
+    return new Date(date.getTime() + minutes * 60_000);
+}
+
+function formatDateTime(date: Date | null): string {
+    if (!date) return "—";
+    return date.toLocaleString("pl-PL", {
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+    });
+}
+
+function formatDuration(minutes: number): string {
+    if (minutes <= 0) return "0 min";
+    const hours = Math.floor(minutes / 60);
+    const mins = minutes % 60;
+    if (hours === 0) return `${mins} min`;
+    if (mins === 0) return `${hours} h`;
+    return `${hours} h ${mins} min`;
+}
+
+function resolveArrivalDate(
+    departureIso: string | null | undefined,
+    arrivalIso: string | null | undefined,
+    durationMinutes: number
+): Date | null {
+    const explicitArrival = parseDate(arrivalIso);
+    if (explicitArrival) return explicitArrival;
+    const departure = parseDate(departureIso);
+    return departure ? addMinutes(departure, durationMinutes) : null;
+}
+
 export function FlightsManager({
                                    flights,
                                    selectedFlightNumber,
@@ -49,6 +90,9 @@ export function FlightsManager({
     const [mode, setMode] = useState<"create" | "edit">("create");
     const [editingFlightNumber, setEditingFlightNumber] = useState<string | null>(null);
     const [flightDetail, setFlightDetail] = useState<FlightResponse | null>(null);
+
+    const [originFilter, setOriginFilter] = useState("");
+    const [destinationFilter, setDestinationFilter] = useState("");
 
     const [flightNumber, setFlightNumber] = useState("");
     const [origin, setOrigin] = useState("WAW");
@@ -64,6 +108,19 @@ export function FlightsManager({
     const [successMessage, setSuccessMessage] = useState<string | null>(null);
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
     const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+
+    const filteredFlights = useMemo(() => {
+        const normalizedOrigin = originFilter.trim().toUpperCase();
+        const normalizedDestination = destinationFilter.trim().toUpperCase();
+
+        return flights.filter((f) => {
+            const matchesOrigin =
+                !normalizedOrigin || f.origin.toUpperCase().includes(normalizedOrigin);
+            const matchesDestination =
+                !normalizedDestination || f.destination.toUpperCase().includes(normalizedDestination);
+            return matchesOrigin && matchesDestination;
+        });
+    }, [flights, originFilter, destinationFilter]);
 
     function clearMessages() {
         setSuccessMessage(null);
@@ -223,6 +280,25 @@ export function FlightsManager({
         }
     }
 
+    const detailDeparture = flightDetail ? parseDate(flightDetail.departureTime) : null;
+    const detailArrival = flightDetail
+        ? resolveArrivalDate(
+            flightDetail.departureTime,
+            flightDetail.arrivalTime,
+            flightDetail.durationMinutes
+        )
+        : null;
+    const detailReturnDeparture = flightDetail
+        ? parseDate(flightDetail.returnDepartureTime)
+        : null;
+    const detailReturnArrival = flightDetail
+        ? resolveArrivalDate(
+            flightDetail.returnDepartureTime,
+            flightDetail.returnArrivalTime,
+            flightDetail.durationMinutes
+        )
+        : null;
+
     return (
         <div className="space-y-6 rounded-xl border border-slate-800 bg-slate-900 p-6">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-4">
@@ -255,67 +331,161 @@ export function FlightsManager({
             )}
 
             {flightDetail && (
-                <div className="rounded-lg border border-slate-800 bg-slate-950 p-4 text-xs text-slate-300 space-y-1.5">
+                <div className="space-y-2 rounded-lg border border-slate-800 bg-slate-950 p-4 text-xs text-slate-300">
                     <div className="flex items-center justify-between">
-            <span className="font-semibold text-slate-200">
-              Szczegóły lotu:{" "}
-                <span className="font-mono text-sky-400">{flightDetail.flightNumber}</span>
-            </span>
+                        <span className="font-semibold text-slate-200">
+                            Szczegóły lotu:{" "}
+                            <span className="font-mono text-sky-400">{flightDetail.flightNumber}</span>
+                        </span>
                         <span className="text-emerald-400">
-              Wolne miejsca: {flightDetail.availableSeats.length}
-            </span>
+                            Wolne miejsca: {flightDetail.availableSeats.length}
+                        </span>
                     </div>
                     <p className="text-slate-400">
-                        Trasa: {flightDetail.origin} → {flightDetail.destination} · Typ:{" "}
+                        Trasa: <strong className="text-slate-200">{flightDetail.origin}</strong> →{" "}
+                        <strong className="text-slate-200">{flightDetail.destination}</strong> · Typ:{" "}
                         {flightDetail.tripType} · Maszyna: {flightDetail.aircraftType}
+                    </p>
+                    <p className="text-slate-400">
+                        Wylot: <span className="text-slate-200">{formatDateTime(detailDeparture)}</span>{" "}
+                        · Czas lotu:{" "}
+                        <span className="text-slate-200">
+                            {formatDuration(flightDetail.durationMinutes)}
+                        </span>{" "}
+                        · Przylot:{" "}
+                        <span className="text-emerald-300">{formatDateTime(detailArrival)}</span>
                     </p>
                     {flightDetail.returnDepartureTime && (
                         <p className="text-slate-400">
-                            Powrót: {new Date(flightDetail.returnDepartureTime).toLocaleString("pl-PL")}
+                            Powrót — wylot:{" "}
+                            <span className="text-slate-200">
+                                {formatDateTime(detailReturnDeparture)}
+                            </span>{" "}
+                            · Przylot:{" "}
+                            <span className="text-emerald-300">
+                                {formatDateTime(detailReturnArrival)}
+                            </span>
                         </p>
                     )}
                 </div>
             )}
 
             {flights.length > 0 && (
-                <div className="space-y-2">
-          <span className="block text-xs font-medium text-slate-400">
-            Lista lotów (edycja / usuwanie)
-          </span>
-                    <div className="max-h-48 space-y-2 overflow-y-auto pr-1">
-                        {flights.map((f) => (
-                            <div
-                                key={f.flightNumber}
-                                className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-xs"
+                <div className="space-y-3">
+                    <div className="grid gap-2 sm:grid-cols-3">
+                        <div>
+                            <label
+                                htmlFor="flights-filter-origin"
+                                className="mb-1 block text-[11px] font-medium text-slate-400"
                             >
-                                <button
-                                    type="button"
-                                    onClick={() => onSelectFlight(f.flightNumber)}
-                                    className="text-left font-mono text-slate-200 hover:text-sky-400"
-                                >
-                                    <strong className="text-sky-400">{f.flightNumber}</strong> · {f.origin}→
-                                    {f.destination}
-                                </button>
+                                Skąd (origin)
+                            </label>
+                            <input
+                                id="flights-filter-origin"
+                                type="text"
+                                value={originFilter}
+                                onChange={(e) => setOriginFilter(e.target.value)}
+                                placeholder="np. WAW"
+                                maxLength={3}
+                                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-white uppercase focus:border-sky-500 focus:outline-none"
+                            />
+                        </div>
 
-                                <div className="flex items-center gap-1.5">
-                                    <button
-                                        type="button"
-                                        onClick={() => startEditMode(f)}
-                                        className="rounded border border-slate-700 bg-slate-800 px-2.5 py-1 font-medium text-slate-200 hover:bg-slate-700"
-                                    >
-                                        Edytuj
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => void handleDelete(f.flightNumber)}
-                                        disabled={deletingFlight === f.flightNumber}
-                                        className="rounded border border-rose-500/40 bg-rose-950/60 px-2.5 py-1 font-medium text-rose-200 hover:bg-rose-900/70 disabled:opacity-50"
-                                    >
-                                        {deletingFlight === f.flightNumber ? "..." : "Usuń"}
-                                    </button>
-                                </div>
+                        <div>
+                            <label
+                                htmlFor="flights-filter-destination"
+                                className="mb-1 block text-[11px] font-medium text-slate-400"
+                            >
+                                Dokąd (destination)
+                            </label>
+                            <input
+                                id="flights-filter-destination"
+                                type="text"
+                                value={destinationFilter}
+                                onChange={(e) => setDestinationFilter(e.target.value)}
+                                placeholder="np. LHR"
+                                maxLength={3}
+                                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-white uppercase focus:border-sky-500 focus:outline-none"
+                            />
+                        </div>
+
+                        <div className="flex items-end">
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setOriginFilter("");
+                                    setDestinationFilter("");
+                                }}
+                                disabled={!originFilter && !destinationFilter}
+                                className="w-full rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                                Wyczyść trasę
+                            </button>
+                        </div>
+                    </div>
+
+                    <span className="block text-xs font-medium text-slate-400">
+                        Lista lotów ({filteredFlights.length} / {flights.length})
+                    </span>
+
+                    <div className="max-h-56 space-y-2 overflow-y-auto pr-1">
+                        {filteredFlights.length === 0 ? (
+                            <div className="rounded-lg border border-slate-800 bg-slate-950 px-3 py-4 text-center text-xs text-slate-400">
+                                Brak lotów spełniających podane kryteria trasy.
                             </div>
-                        ))}
+                        ) : (
+                            filteredFlights.map((f) => {
+                                const dep = parseDate(f.departureTime);
+                                const arr = resolveArrivalDate(
+                                    f.departureTime,
+                                    f.arrivalTime,
+                                    f.durationMinutes
+                                );
+
+                                return (
+                                    <div
+                                        key={f.flightNumber}
+                                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-xs"
+                                    >
+                                        <button
+                                            type="button"
+                                            onClick={() => onSelectFlight(f.flightNumber)}
+                                            className="space-y-0.5 text-left text-slate-200 hover:text-sky-400"
+                                        >
+                                            <div className="font-mono">
+                                                <strong className="text-sky-400">{f.flightNumber}</strong> ·{" "}
+                                                {f.origin} → {f.destination}
+                                            </div>
+                                            <div className="text-[11px] text-slate-400">
+                                                Wylot: {formatDateTime(dep)} · Przylot:{" "}
+                                                <span className="text-emerald-300">
+                                                    {formatDateTime(arr)}
+                                                </span>{" "}
+                                                ({formatDuration(f.durationMinutes)})
+                                            </div>
+                                        </button>
+
+                                        <div className="flex items-center gap-1.5">
+                                            <button
+                                                type="button"
+                                                onClick={() => startEditMode(f)}
+                                                className="rounded border border-slate-700 bg-slate-800 px-2.5 py-1 font-medium text-slate-200 hover:bg-slate-700"
+                                            >
+                                                Edytuj
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => void handleDelete(f.flightNumber)}
+                                                disabled={deletingFlight === f.flightNumber}
+                                                className="rounded border border-rose-500/40 bg-rose-950/60 px-2.5 py-1 font-medium text-rose-200 hover:bg-rose-900/70 disabled:opacity-50"
+                                            >
+                                                {deletingFlight === f.flightNumber ? "..." : "Usuń"}
+                                            </button>
+                                        </div>
+                                    </div>
+                                );
+                            })
+                        )}
                     </div>
                 </div>
             )}

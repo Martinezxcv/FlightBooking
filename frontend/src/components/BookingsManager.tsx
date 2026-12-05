@@ -24,9 +24,39 @@ function validatePhone(normalizedPhone: string): string | null {
     return null;
 }
 
+function parseDate(isoValue?: string | null): Date | null {
+    if (!isoValue) return null;
+    const parsed = new Date(isoValue);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+function addMinutes(date: Date, minutes: number): Date {
+    return new Date(date.getTime() + minutes * 60_000);
+}
+
+function formatDateTime(date: Date | null): string {
+    if (!date) return "—";
+    return date.toLocaleString("pl-PL", {
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+    });
+}
+
+function formatDuration(minutes: number): string {
+    if (minutes <= 0) return "0 min";
+    const hours = Math.floor(minutes / 60);
+    const mins = minutes % 60;
+    if (hours === 0) return `${mins} min`;
+    if (mins === 0) return `${hours} h`;
+    return `${hours} h ${mins} min`;
+}
+
 function hasFlightDeparted(departureTime: string): boolean {
-    const departureDate = new Date(departureTime);
-    if (Number.isNaN(departureDate.getTime())) {
+    const departureDate = parseDate(departureTime);
+    if (!departureDate) {
         return false;
     }
     return departureDate.getTime() <= Date.now();
@@ -50,6 +80,16 @@ export function BookingsManager({ onBookingMutated }: BookingsManagerProps) {
     const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
     const isFlightDeparted = booking ? hasFlightDeparted(booking.departureTime) : false;
+
+    const departureDate = booking ? parseDate(booking.departureTime) : null;
+    const durationMinutes =
+        booking && typeof booking.durationMinutes === "number" ? booking.durationMinutes : null;
+    const arrivalDate = booking
+        ? parseDate(booking.arrivalTime) ??
+        (departureDate && durationMinutes !== null
+            ? addMinutes(departureDate, durationMinutes)
+            : null)
+        : null;
 
     function hydrateForm(data: BookingResponse) {
         setBooking(data);
@@ -249,7 +289,21 @@ export function BookingsManager({ onBookingMutated }: BookingsManagerProps) {
                             <div className="flex justify-between gap-2">
                                 <dt className="text-slate-400">Wylot</dt>
                                 <dd className="text-slate-200">
-                                    {new Date(booking.departureTime).toLocaleString("pl-PL")}
+                                    {formatDateTime(departureDate)}
+                                </dd>
+                            </div>
+                            {durationMinutes !== null && (
+                                <div className="flex justify-between gap-2">
+                                    <dt className="text-slate-400">Czas lotu</dt>
+                                    <dd className="text-slate-200">
+                                        {formatDuration(durationMinutes)}
+                                    </dd>
+                                </div>
+                            )}
+                            <div className="flex justify-between gap-2">
+                                <dt className="text-slate-400">Przylot</dt>
+                                <dd className="font-medium text-emerald-300">
+                                    {formatDateTime(arrivalDate)}
                                 </dd>
                             </div>
                             <div className="flex justify-between gap-2">

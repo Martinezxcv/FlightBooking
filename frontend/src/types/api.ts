@@ -6,9 +6,11 @@ export interface FlightResponse {
     origin: string;
     destination: string;
     departureTime: string;
+    arrivalTime?: string;
     durationMinutes: number;
     tripType: TripType;
     returnDepartureTime: string | null;
+    returnArrivalTime?: string | null;
     aircraftType: AircraftType;
     departed: boolean;
     availableSeats: string[];

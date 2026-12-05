@@ -14,4 +14,8 @@ public interface FlightRepository extends JpaRepository<Flight, Long> {
     boolean existsByFlightNumberAndIdNot(String flightNumber, Long id);
 
     List<Flight> findByOriginIgnoreCaseAndDestinationIgnoreCase(String origin, String destination);
+
+    List<Flight> findByOriginIgnoreCase(String normalizedOrigin);
+
+    List<Flight> findByDestinationIgnoreCase(String normalizedDestination);
 }

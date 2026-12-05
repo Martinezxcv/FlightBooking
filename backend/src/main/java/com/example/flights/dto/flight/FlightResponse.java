@@ -10,11 +10,12 @@ public record FlightResponse(
         String origin,
         String destination,
         LocalDateTime departureTime,
+        LocalDateTime arrivalTime,
         int durationMinutes,
         TripType tripType,
         LocalDateTime returnDepartureTime,
+        LocalDateTime returnArrivalTime,
         AircraftType aircraftType,
         boolean departed,
         List<String> availableSeats
-) {
-}
+) {}
